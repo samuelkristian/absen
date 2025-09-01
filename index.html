@@ -1,0 +1,2012 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Absensi & Penggajian - PT Dwi Sukses Indonesia</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    
+    <!-- Firebase SDK v9 -->
+    <script type="module">
+        import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+        import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
+        import { getFirestore, collection, addDoc, getDocs, doc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, getDoc, setDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+        import { getStorage, ref, uploadBytes, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js';
+
+        // Firebase configuration - Replace with your actual config
+        const firebaseConfig = {
+            apiKey: "your-api-key",
+            authDomain: "dwisukses-absensi.firebaseapp.com",
+            projectId: "dwisukses-absensi",
+            storageBucket: "dwisukses-absensi.appspot.com",
+            messagingSenderId: "123456789",
+            appId: "your-app-id"
+        };
+
+        // Initialize Firebase
+        let app, auth, db, storage;
+        let isFirebaseAvailable = false;
+
+        try {
+            app = initializeApp(firebaseConfig);
+            auth = getAuth(app);
+            db = getFirestore(app);
+            storage = getStorage(app);
+            isFirebaseAvailable = true;
+            console.log('✅ Firebase initialized successfully');
+        } catch (error) {
+            console.warn('⚠️ Firebase not available, using demo mode:', error);
+            isFirebaseAvailable = false;
+        }
+
+        // Make Firebase available globally
+        window.firebase = {
+            app, auth, db, storage,
+            signInWithEmailAndPassword,
+            signOut,
+            onAuthStateChanged,
+            createUserWithEmailAndPassword,
+            collection,
+            addDoc,
+            getDocs,
+            doc,
+            updateDoc,
+            deleteDoc,
+            query,
+            where,
+            orderBy,
+            onSnapshot,
+            getDoc,
+            setDoc,
+            ref,
+            uploadBytes,
+            getDownloadURL,
+            isAvailable: isFirebaseAvailable
+        };
+
+        // Initialize the app when Firebase is ready
+        window.initializeApp();
+    </script>
+</head>
+<body class="bg-gray-50 font-sans">
+    <!-- Connection Status -->
+    <div id="connectionStatus" class="fixed top-0 left-0 right-0 bg-yellow-500 text-white text-center py-2 text-sm z-50 hidden">
+        <i class="fas fa-exclamation-triangle mr-2"></i>
+        Mode Demo: Firebase tidak tersedia, menggunakan data lokal
+    </div>
+
+    <!-- Login Page -->
+    <div id="loginPage" class="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-600 to-blue-800">
+        <div class="bg-white p-8 rounded-xl shadow-2xl w-full max-w-md">
+            <div class="text-center mb-8">
+                <div class="mx-auto w-20 h-20 bg-blue-600 rounded-full flex items-center justify-center mb-4">
+                    <i class="fas fa-building text-white text-3xl"></i>
+                </div>
+                <h1 class="text-3xl font-bold text-gray-800 mb-2">PT Dwi Sukses Indonesia</h1>
+                <p class="text-gray-600">Sistem Absensi & Penggajian Online</p>
+            </div>
+            
+            <form id="loginForm" class="space-y-6">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Username</label>
+                    <input type="text" id="username" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="Masukkan username" required>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Password</label>
+                    <input type="password" id="password" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="Masukkan password" required>
+                </div>
+                
+                <div id="loginError" class="text-red-500 text-sm hidden bg-red-50 p-3 rounded-lg">
+                    <i class="fas fa-exclamation-circle mr-2"></i>
+                    <span>Password salah, coba lagi.</span>
+                </div>
+                
+                <div id="loginLoading" class="text-blue-500 text-sm hidden bg-blue-50 p-3 rounded-lg">
+                    <i class="fas fa-spinner fa-spin mr-2"></i>
+                    <span>Sedang login...</span>
+                </div>
+                
+                <button type="submit" class="w-full bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 transition duration-200 font-semibold">
+                    <i class="fas fa-sign-in-alt mr-2"></i>Login ke Dashboard Admin
+                </button>
+            </form>
+            
+            <div class="mt-8 text-center border-t pt-6">
+                <button id="toEmployeeBtn" class="text-blue-600 hover:text-blue-800 text-sm font-medium">
+                    <i class="fas fa-mobile-alt mr-1"></i>Absen Karyawan (Mobile)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Employee Attendance Page (Mobile Friendly) -->
+    <div id="employeePage" class="min-h-screen bg-gradient-to-br from-green-400 to-blue-500 hidden">
+        <div class="container mx-auto px-4 py-8">
+            <div class="bg-white rounded-xl shadow-2xl p-6 max-w-md mx-auto">
+                <div class="text-center mb-6">
+                    <div class="mx-auto w-16 h-16 bg-green-600 rounded-full flex items-center justify-center mb-4">
+                        <i class="fas fa-clock text-white text-2xl"></i>
+                    </div>
+                    <h2 class="text-2xl font-bold text-gray-800 mb-2">Absensi Online</h2>
+                    <p class="text-gray-600">PT Dwi Sukses Indonesia</p>
+                    
+                    <div class="mt-3 flex items-center justify-center text-sm">
+                        <div id="onlineStatus" class="flex items-center">
+                            <div class="w-3 h-3 bg-green-500 rounded-full mr-2 animate-pulse"></div>
+                            <span class="text-green-600 font-medium">Real-time Firebase</span>
+                        </div>
+                    </div>
+                    
+                    <div class="mt-2 text-xs">
+                        <span id="employeeCount">Memuat data karyawan...</span>
+                    </div>
+                </div>
+                
+                <div class="space-y-6">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-3">Pilih Nama Karyawan</label>
+                        <select id="employeeSelect" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 text-lg">
+                            <option value="">-- Memuat data karyawan... --</option>
+                        </select>
+                    </div>
+                    
+                    <div class="bg-gray-50 rounded-lg p-4">
+                        <div class="text-center">
+                            <div class="text-sm text-gray-600 mb-2">Waktu Sekarang</div>
+                            <div id="currentTime" class="text-xl font-bold text-gray-800 mb-4"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-4">
+                        <button id="checkInBtn" class="bg-green-600 text-white py-4 px-4 rounded-lg hover:bg-green-700 transition duration-200 font-bold shadow-lg">
+                            <i class="fas fa-sign-in-alt mb-2 text-xl block"></i>
+                            CHECK IN
+                        </button>
+                        <button id="checkOutBtn" class="bg-red-600 text-white py-4 px-4 rounded-lg hover:bg-red-700 transition duration-200 font-bold shadow-lg">
+                            <i class="fas fa-sign-out-alt mb-2 text-xl block"></i>
+                            CHECK OUT
+                        </button>
+                    </div>
+                    
+                    <div id="attendanceMessage" class="text-center text-green-600 font-semibold hidden bg-green-50 p-4 rounded-lg">
+                        <i class="fas fa-check-circle mr-2"></i>
+                        <span></span>
+                    </div>
+                    <div id="attendanceError" class="text-center text-red-600 font-semibold hidden bg-red-50 p-4 rounded-lg">
+                        <i class="fas fa-exclamation-circle mr-2"></i>
+                        <span></span>
+                    </div>
+                </div>
+                
+                <div class="mt-8 text-center border-t pt-6">
+                    <button id="toAdminBtn" class="text-blue-600 hover:text-blue-800 text-sm font-medium">
+                        <i class="fas fa-user-shield mr-1"></i>Login sebagai Admin
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Admin Dashboard -->
+    <div id="adminDashboard" class="hidden">
+        <!-- Sidebar -->
+        <div class="fixed inset-y-0 left-0 z-50 w-64 bg-gray-900 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-in-out" id="sidebar">
+            <div class="flex items-center justify-center h-16 bg-blue-600">
+                <div class="flex items-center">
+                    <i class="fas fa-building text-white text-xl mr-2"></i>
+                    <h1 class="text-white text-lg font-bold">Admin Dashboard</h1>
+                </div>
+            </div>
+            
+            <div class="px-4 py-3 bg-gray-800 border-b border-gray-700">
+                <div class="flex items-center text-xs text-gray-300">
+                    <div id="adminOnlineStatus" class="flex items-center">
+                        <div class="w-2 h-2 bg-green-500 rounded-full mr-2 animate-pulse"></div>
+                        <span>Firebase Real-time Aktif</span>
+                    </div>
+                </div>
+            </div>
+            
+            <nav class="mt-4">
+                <a href="#" class="nav-item flex items-center px-6 py-4 text-gray-300 hover:bg-gray-800 hover:text-white transition-colors duration-200 bg-gray-800 text-white" data-page="dashboard">
+                    <i class="fas fa-tachometer-alt mr-3 text-lg"></i>Dashboard
+                </a>
+                <a href="#" class="nav-item flex items-center px-6 py-4 text-gray-300 hover:bg-gray-800 hover:text-white transition-colors duration-200" data-page="absensi">
+                    <i class="fas fa-calendar-check mr-3 text-lg"></i>Absensi
+                </a>
+                <a href="#" class="nav-item flex items-center px-6 py-4 text-gray-300 hover:bg-gray-800 hover:text-white transition-colors duration-200" data-page="gaji">
+                    <i class="fas fa-money-bill-wave mr-3 text-lg"></i>Gaji
+                </a>
+                <a href="#" class="nav-item flex items-center px-6 py-4 text-gray-300 hover:bg-gray-800 hover:text-white transition-colors duration-200" data-page="laporan">
+                    <i class="fas fa-file-excel mr-3 text-lg"></i>Rekap Laporan
+                </a>
+                <a href="#" class="nav-item flex items-center px-6 py-4 text-gray-300 hover:bg-gray-800 hover:text-white transition-colors duration-200" data-page="setting">
+                    <i class="fas fa-cog mr-3 text-lg"></i>Setting
+                </a>
+                <div class="border-t border-gray-700 mt-4"></div>
+                <a href="#" id="logoutBtn" class="flex items-center px-6 py-4 text-gray-300 hover:bg-red-600 hover:text-white transition-colors duration-200">
+                    <i class="fas fa-sign-out-alt mr-3 text-lg"></i>Logout
+                </a>
+            </nav>
+        </div>
+
+        <!-- Main Content -->
+        <div class="lg:ml-64">
+            <!-- Header -->
+            <header class="bg-white shadow-sm border-b border-gray-200">
+                <div class="flex items-center justify-between px-6 py-4">
+                    <div class="flex items-center">
+                        <button class="lg:hidden text-gray-600 mr-4" id="sidebarToggle">
+                            <i class="fas fa-bars text-xl"></i>
+                        </button>
+                        <h2 id="pageTitle" class="text-2xl font-bold text-gray-800">Dashboard</h2>
+                    </div>
+                    <div class="flex items-center space-x-6">
+                        <div class="text-sm text-gray-600" id="currentDate"></div>
+                        <div id="realTimeIndicator" class="flex items-center text-xs text-green-600 bg-green-50 px-3 py-1 rounded-full">
+                            <div class="w-2 h-2 bg-green-500 rounded-full mr-2 animate-pulse"></div>
+                            <span class="font-medium">Real-time</span>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Dashboard Content -->
+            <div id="dashboardContent" class="p-6">
+                <!-- Stats Cards -->
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+                    <div class="bg-white rounded-xl shadow-lg p-6 border-l-4 border-blue-500">
+                        <div class="flex items-center">
+                            <div class="p-3 rounded-full bg-blue-100 text-blue-600">
+                                <i class="fas fa-users text-2xl"></i>
+                            </div>
+                            <div class="ml-4">
+                                <p class="text-sm font-medium text-gray-600">Total Karyawan</p>
+                                <p class="text-3xl font-bold text-gray-900" id="totalEmployees">0</p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6 border-l-4 border-green-500">
+                        <div class="flex items-center">
+                            <div class="p-3 rounded-full bg-green-100 text-green-600">
+                                <i class="fas fa-check-circle text-2xl"></i>
+                            </div>
+                            <div class="ml-4">
+                                <p class="text-sm font-medium text-gray-600">Hadir Hari Ini</p>
+                                <p class="text-3xl font-bold text-gray-900" id="todayAttendance">0</p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6 border-l-4 border-yellow-500">
+                        <div class="flex items-center">
+                            <div class="p-3 rounded-full bg-yellow-100 text-yellow-600">
+                                <i class="fas fa-money-bill-wave text-2xl"></i>
+                            </div>
+                            <div class="ml-4">
+                                <p class="text-sm font-medium text-gray-600">Total Gaji Bulan Ini</p>
+                                <p class="text-2xl font-bold text-gray-900" id="totalSalary">Rp 0</p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6 border-l-4 border-red-500">
+                        <div class="flex items-center">
+                            <div class="p-3 rounded-full bg-red-100 text-red-600">
+                                <i class="fas fa-calendar-times text-2xl"></i>
+                            </div>
+                            <div class="ml-4">
+                                <p class="text-sm font-medium text-gray-600">Tidak Hadir</p>
+                                <p class="text-3xl font-bold text-gray-900" id="absentToday">0</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Real-time Activity Feed -->
+                <div class="mb-8">
+                    <div class="bg-white rounded-xl shadow-lg p-6">
+                        <div class="flex items-center justify-between mb-6">
+                            <h3 class="text-xl font-bold text-gray-800">Aktivitas Real-time</h3>
+                            <div class="flex items-center text-sm text-green-600">
+                                <div class="w-2 h-2 bg-green-500 rounded-full mr-2 animate-pulse"></div>
+                                <span>Live Updates</span>
+                            </div>
+                        </div>
+                        <div id="activityFeed" class="space-y-3 max-h-48 overflow-y-auto">
+                            <div class="text-gray-500 text-center py-8">
+                                <i class="fas fa-clock text-3xl mb-2"></i>
+                                <div>Menunggu aktivitas absensi...</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Charts -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="bg-white rounded-xl shadow-lg p-6">
+                        <h3 class="text-xl font-bold text-gray-800 mb-6">Grafik Absensi Mingguan</h3>
+                        <canvas id="attendanceChart" class="max-h-80"></canvas>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6">
+                        <h3 class="text-xl font-bold text-gray-800 mb-6">Distribusi Gaji per Jabatan</h3>
+                        <canvas id="salaryChart" class="max-h-80"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Absensi Content -->
+            <div id="absensiContent" class="p-6 hidden">
+                <div class="bg-white rounded-xl shadow-lg">
+                    <div class="p-6 border-b border-gray-200">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between">
+                            <h3 class="text-xl font-bold text-gray-800 mb-4 sm:mb-0">Kalender Absensi Real-time</h3>
+                            <div class="flex flex-col sm:flex-row space-y-2 sm:space-y-0 sm:space-x-4">
+                                <input type="date" id="attendanceDate" class="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                <input type="text" id="searchEmployee" placeholder="Cari karyawan..." class="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="p-6">
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-gray-200">
+                                <thead class="bg-gray-50">
+                                    <tr>
+                                        <th class="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Nama</th>
+                                        <th class="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Jabatan</th>
+                                        <th class="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Check In</th>
+                                        <th class="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Check Out</th>
+                                        <th class="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="attendanceTableBody" class="bg-white divide-y divide-gray-200">
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gaji Content -->
+            <div id="gajiContent" class="p-6 hidden">
+                <div class="bg-white rounded-xl shadow-lg">
+                    <div class="p-6 border-b border-gray-200">
+                        <h3 class="text-xl font-bold text-gray-800">Perhitungan Gaji Otomatis (Real-time)</h3>
+                        <p class="text-gray-600 mt-2">Rumus: Gaji Bersih = (Gaji Pokok × Hari Kerja) - BPJS 2% - Kasbon + Bonus</p>
+                    </div>
+                    <div class="p-6">
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-gray-200">
+                                <thead class="bg-gray-50">
+                                    <tr>
+                                        <th class="px-4 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Nama</th>
+                                        <th class="px-4 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Jabatan</th>
+                                        <th class="px-4 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Gaji Pokok/Hari</th>
+                                        <th class="px-4 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Hari Kerja</th>
+                                        <th class="px-4 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Gaji Kotor</th>
+                                        <th class="px-4 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">BPJS (2%)</th>
+                                        <th class="px-4 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Kasbon</th>
+                                        <th class="px-4 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Bonus</th>
+                                        <th class="px-4 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Gaji Bersih</th>
+                                        <th class="px-4 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="salaryTableBody" class="bg-white divide-y divide-gray-200">
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Laporan Content -->
+            <div id="laporanContent" class="p-6 hidden">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+                    <div class="bg-white rounded-xl shadow-lg p-6">
+                        <h3 class="text-xl font-bold text-gray-800 mb-4">Export Laporan Excel</h3>
+                        <div class="space-y-4">
+                            <button id="exportAttendance" class="w-full bg-green-600 text-white px-6 py-4 rounded-lg hover:bg-green-700 transition duration-200 font-semibold">
+                                <i class="fas fa-file-excel mr-2"></i>Export Absensi Harian
+                            </button>
+                            <button id="exportSalary" class="w-full bg-blue-600 text-white px-6 py-4 rounded-lg hover:bg-blue-700 transition duration-200 font-semibold">
+                                <i class="fas fa-file-excel mr-2"></i>Export Rekap Gaji Bulanan
+                            </button>
+                            <button id="generateSlipGaji" class="w-full bg-purple-600 text-white px-6 py-4 rounded-lg hover:bg-purple-700 transition duration-200 font-semibold">
+                                <i class="fas fa-file-pdf mr-2"></i>Generate Slip Gaji PDF
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6">
+                        <h3 class="text-xl font-bold text-gray-800 mb-4">Rekap Otomatis</h3>
+                        <div class="space-y-4">
+                            <div class="p-4 bg-blue-50 rounded-lg">
+                                <div class="flex items-center mb-2">
+                                    <i class="fas fa-calendar-day text-blue-600 mr-2"></i>
+                                    <span class="font-semibold text-blue-800">Rekap Harian</span>
+                                </div>
+                                <p class="text-sm text-blue-600">Otomatis setiap hari pukul 18:00</p>
+                            </div>
+                            <div class="p-4 bg-green-50 rounded-lg">
+                                <div class="flex items-center mb-2">
+                                    <i class="fas fa-calendar-week text-green-600 mr-2"></i>
+                                    <span class="font-semibold text-green-800">Rekap Mingguan</span>
+                                </div>
+                                <p class="text-sm text-green-600">Otomatis setiap Minggu pukul 20:00</p>
+                            </div>
+                            <div class="p-4 bg-purple-50 rounded-lg">
+                                <div class="flex items-center mb-2">
+                                    <i class="fas fa-calendar-alt text-purple-600 mr-2"></i>
+                                    <span class="font-semibold text-purple-800">Rekap Bulanan</span>
+                                </div>
+                                <p class="text-sm text-purple-600">Otomatis tanggal 1 setiap bulan</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="bg-white rounded-xl shadow-lg">
+                    <div class="p-6 border-b border-gray-200">
+                        <h3 class="text-xl font-bold text-gray-800">Riwayat Laporan</h3>
+                    </div>
+                    <div class="p-6">
+                        <div id="reportHistory" class="space-y-3">
+                            <div class="text-gray-500 text-center py-8">
+                                <i class="fas fa-folder-open text-3xl mb-2"></i>
+                                <div>Belum ada riwayat laporan</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Setting Content -->
+            <div id="settingContent" class="p-6 hidden">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <!-- Add Employee Form -->
+                    <div class="bg-white rounded-xl shadow-lg">
+                        <div class="p-6 border-b border-gray-200">
+                            <h3 class="text-xl font-bold text-gray-800">Tambah/Edit Karyawan</h3>
+                            <p class="text-gray-600 mt-1">Data tersimpan real-time di Firebase</p>
+                        </div>
+                        <div class="p-6">
+                            <form id="employeeForm" class="space-y-4">
+                                <input type="hidden" id="employeeId">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Nama Karyawan</label>
+                                    <input type="text" id="employeeName" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Contoh: Ahmad Budi Santoso" required>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Jabatan</label>
+                                    <input type="text" id="employeePosition" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Contoh: Staff Admin" required>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Gaji Pokok per Hari</label>
+                                    <input type="number" id="employeeSalary" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Contoh: 150000" required>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Kasbon</label>
+                                    <input type="number" id="employeeKasbon" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" value="0">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Bonus</label>
+                                    <input type="number" id="employeeBonus" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" value="0">
+                                </div>
+                                <div class="flex space-x-3">
+                                    <button type="submit" class="flex-1 bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 transition duration-200 font-semibold">
+                                        <i class="fas fa-save mr-2"></i>Simpan ke Firebase
+                                    </button>
+                                    <button type="button" onclick="clearEmployeeForm()" class="bg-gray-500 text-white py-3 px-4 rounded-lg hover:bg-gray-600 transition duration-200 font-semibold">
+                                        <i class="fas fa-broom mr-2"></i>Clear
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Employee List -->
+                    <div class="bg-white rounded-xl shadow-lg">
+                        <div class="p-6 border-b border-gray-200">
+                            <h3 class="text-xl font-bold text-gray-800">Daftar Karyawan (Real-time)</h3>
+                        </div>
+                        <div class="p-6">
+                            <div class="overflow-x-auto">
+                                <table class="min-w-full divide-y divide-gray-200">
+                                    <thead class="bg-gray-50">
+                                        <tr>
+                                            <th class="px-4 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Nama</th>
+                                            <th class="px-4 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Jabatan</th>
+                                            <th class="px-4 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Gaji/Hari</th>
+                                            <th class="px-4 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="employeeTableBody" class="bg-white divide-y divide-gray-200">
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Salary Edit Modal -->
+    <div id="salaryModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 hidden items-center justify-center z-50">
+        <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-md mx-4">
+            <h3 class="text-xl font-bold text-gray-800 mb-6">Edit Kasbon & Bonus</h3>
+            <form id="salaryEditForm" class="space-y-4">
+                <input type="hidden" id="editEmployeeId">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Nama Karyawan</label>
+                    <input type="text" id="editEmployeeName" class="w-full px-4 py-3 border border-gray-300 rounded-lg bg-gray-100" readonly>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Kasbon</label>
+                    <input type="number" id="editKasbon" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Bonus</label>
+                    <input type="number" id="editBonus" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div class="flex space-x-4">
+                    <button type="submit" class="flex-1 bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 transition duration-200 font-semibold">
+                        Simpan ke Firebase
+                    </button>
+                    <button type="button" id="cancelEdit" class="flex-1 bg-gray-300 text-gray-700 py-3 px-4 rounded-lg hover:bg-gray-400 transition duration-200 font-semibold">
+                        Batal
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // Global variables
+        let employeesData = {};
+        let attendanceData = {};
+        let payrollData = {};
+        let currentUser = null;
+        let attendanceListener = null;
+        let employeesListener = null;
+        let payrollListener = null;
+
+        // Initialize App
+        window.initializeApp = function() {
+            console.log('🚀 Initializing application...');
+            
+            if (window.firebase && window.firebase.isAvailable) {
+                console.log('✅ Firebase available, setting up real-time listeners');
+                initializeAuth();
+                setupRealtimeListeners();
+                updateConnectionStatus();
+            } else {
+                console.warn('⚠️ Firebase not available, using demo mode');
+                initializeLocalData();
+                updateConnectionStatus();
+                loadDataFromStorage();
+                showEmployeePage();
+            }
+        };
+
+        // Firebase Authentication
+        function initializeAuth() {
+            window.firebase.onAuthStateChanged(window.firebase.auth, (user) => {
+                if (user) {
+                    currentUser = user;
+                    console.log('✅ User authenticated:', user.email);
+                    showAdminDashboard();
+                } else {
+                    currentUser = null;
+                    console.log('❌ User not authenticated');
+                    showLoginPage();
+                }
+            });
+        }
+
+        // Setup real-time listeners
+        function setupRealtimeListeners() {
+            if (!window.firebase || !window.firebase.isAvailable) return;
+
+            // Listen to employees changes
+            const employeesQuery = window.firebase.query(
+                window.firebase.collection(window.firebase.db, 'users'),
+                window.firebase.orderBy('name')
+            );
+            
+            employeesListener = window.firebase.onSnapshot(employeesQuery, (snapshot) => {
+                employeesData = {};
+                snapshot.forEach((doc) => {
+                    employeesData[doc.id] = { id: doc.id, ...doc.data() };
+                });
+                console.log('📥 Employees updated:', Object.keys(employeesData).length);
+                updateEmployeeSelect();
+                updateDashboardStats();
+                if (document.getElementById('employeeTableBody')) {
+                    loadEmployeeTable();
+                }
+            });
+
+            // Listen to attendance changes
+            const attendanceQuery = window.firebase.query(
+                window.firebase.collection(window.firebase.db, 'attendance'),
+                window.firebase.orderBy('date', 'desc')
+            );
+            
+            attendanceListener = window.firebase.onSnapshot(attendanceQuery, (snapshot) => {
+                attendanceData = {};
+                snapshot.forEach((doc) => {
+                    attendanceData[doc.id] = { id: doc.id, ...doc.data() };
+                });
+                console.log('📥 Attendance updated:', Object.keys(attendanceData).length);
+                updateDashboardStats();
+                updateActivityFeed();
+                if (document.getElementById('attendanceTableBody')) {
+                    loadAttendanceTable();
+                }
+                if (document.getElementById('salaryTableBody')) {
+                    loadSalaryPage();
+                }
+            });
+
+            // Listen to payroll changes
+            const payrollQuery = window.firebase.query(
+                window.firebase.collection(window.firebase.db, 'payroll'),
+                window.firebase.orderBy('month', 'desc')
+            );
+            
+            payrollListener = window.firebase.onSnapshot(payrollQuery, (snapshot) => {
+                payrollData = {};
+                snapshot.forEach((doc) => {
+                    payrollData[doc.id] = { id: doc.id, ...doc.data() };
+                });
+                console.log('📥 Payroll updated:', Object.keys(payrollData).length);
+            });
+        }
+
+        // Initialize local data (fallback)
+        function initializeLocalData() {
+            if (!localStorage.getItem('employees')) {
+                // Sample data for demo
+                const sampleEmployees = {
+                    'emp1': {
+                        id: 'emp1',
+                        name: 'Ahmad Budi Santoso',
+                        role: 'pegawai',
+                        jabatan: 'Staff Admin',
+                        gajiPokok: 150000,
+                        kasbon: 0,
+                        bonus: 0
+                    },
+                    'emp2': {
+                        id: 'emp2',
+                        name: 'Siti Nurhaliza',
+                        role: 'pegawai',
+                        jabatan: 'Staff Keuangan',
+                        gajiPokok: 175000,
+                        kasbon: 50000,
+                        bonus: 100000
+                    }
+                };
+                localStorage.setItem('employees', JSON.stringify(sampleEmployees));
+            }
+            
+            if (!localStorage.getItem('attendance')) {
+                localStorage.setItem('attendance', JSON.stringify({}));
+            }
+            
+            if (!localStorage.getItem('payroll')) {
+                localStorage.setItem('payroll', JSON.stringify({}));
+            }
+        }
+
+        // Load data from localStorage
+        function loadDataFromStorage() {
+            try {
+                employeesData = JSON.parse(localStorage.getItem('employees') || '{}');
+                attendanceData = JSON.parse(localStorage.getItem('attendance') || '{}');
+                payrollData = JSON.parse(localStorage.getItem('payroll') || '{}');
+                
+                console.log('✅ Data loaded from localStorage:', {
+                    employees: Object.keys(employeesData).length,
+                    attendance: Object.keys(attendanceData).length,
+                    payroll: Object.keys(payrollData).length
+                });
+                
+                updateEmployeeSelect();
+                updateDashboardStats();
+                
+            } catch (error) {
+                console.error('❌ Error loading data from localStorage:', error);
+                employeesData = {};
+                attendanceData = {};
+                payrollData = {};
+            }
+        }
+
+        // Save data to localStorage
+        function saveDataToStorage() {
+            try {
+                localStorage.setItem('employees', JSON.stringify(employeesData));
+                localStorage.setItem('attendance', JSON.stringify(attendanceData));
+                localStorage.setItem('payroll', JSON.stringify(payrollData));
+                console.log('✅ Data saved to localStorage');
+            } catch (error) {
+                console.error('❌ Error saving data to localStorage:', error);
+            }
+        }
+
+        // Update connection status
+        function updateConnectionStatus() {
+            const statusElement = document.getElementById('connectionStatus');
+            const onlineStatus = document.getElementById('onlineStatus');
+            const adminOnlineStatus = document.getElementById('adminOnlineStatus');
+            const realTimeIndicator = document.getElementById('realTimeIndicator');
+
+            if (!window.firebase || !window.firebase.isAvailable) {
+                statusElement.classList.remove('hidden');
+                if (onlineStatus) {
+                    onlineStatus.innerHTML = '<div class="w-3 h-3 bg-yellow-500 rounded-full mr-2"></div><span class="text-yellow-600 font-medium">Mode Demo</span>';
+                }
+                if (adminOnlineStatus) {
+                    adminOnlineStatus.innerHTML = '<div class="w-2 h-2 bg-yellow-500 rounded-full mr-2"></div><span>Mode Demo Aktif</span>';
+                }
+                if (realTimeIndicator) {
+                    realTimeIndicator.innerHTML = '<div class="w-2 h-2 bg-yellow-500 rounded-full mr-2"></div><span class="font-medium">Demo</span>';
+                    realTimeIndicator.className = 'flex items-center text-xs text-yellow-600 bg-yellow-50 px-3 py-1 rounded-full';
+                }
+            } else {
+                statusElement.classList.add('hidden');
+            }
+        }
+
+        // Data management functions
+        async function saveEmployee(employee) {
+            if (window.firebase && window.firebase.isAvailable) {
+                try {
+                    if (employee.id && employeesData[employee.id]) {
+                        const docRef = window.firebase.doc(window.firebase.db, 'users', employee.id);
+                        await window.firebase.updateDoc(docRef, employee);
+                    } else {
+                        const docRef = await window.firebase.addDoc(window.firebase.collection(window.firebase.db, 'users'), employee);
+                        employee.id = docRef.id;
+                    }
+                    console.log('✅ Employee saved to Firebase:', employee.name);
+                } catch (error) {
+                    console.error('❌ Error saving employee to Firebase:', error);
+                    throw error;
+                }
+            } else {
+                // Generate unique ID if not exists
+                if (!employee.id) {
+                    employee.id = `emp_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+                }
+                
+                employeesData[employee.id] = { ...employee };
+                saveDataToStorage();
+                
+                console.log('✅ Employee saved locally:', employee.name);
+                
+                updateEmployeeSelect();
+                updateDashboardStats();
+                if (document.getElementById('employeeTableBody')) {
+                    loadEmployeeTable();
+                }
+            }
+        }
+
+        async function saveAttendance(attendance) {
+            if (window.firebase && window.firebase.isAvailable) {
+                try {
+                    await window.firebase.addDoc(window.firebase.collection(window.firebase.db, 'attendance'), attendance);
+                    console.log('✅ Attendance saved to Firebase');
+                } catch (error) {
+                    console.error('❌ Error saving attendance to Firebase:', error);
+                    throw error;
+                }
+            } else {
+                attendance.id = `att_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+                attendanceData[attendance.id] = { ...attendance };
+                saveDataToStorage();
+                
+                console.log('✅ Attendance saved locally');
+                
+                updateDashboardStats();
+                updateActivityFeed();
+                if (document.getElementById('attendanceTableBody')) {
+                    loadAttendanceTable();
+                }
+            }
+        }
+
+        async function savePayroll(payroll) {
+            if (window.firebase && window.firebase.isAvailable) {
+                try {
+                    if (payroll.id && payrollData[payroll.id]) {
+                        const docRef = window.firebase.doc(window.firebase.db, 'payroll', payroll.id);
+                        await window.firebase.updateDoc(docRef, payroll);
+                    } else {
+                        const docRef = await window.firebase.addDoc(window.firebase.collection(window.firebase.db, 'payroll'), payroll);
+                        payroll.id = docRef.id;
+                    }
+                    console.log('✅ Payroll saved to Firebase');
+                } catch (error) {
+                    console.error('❌ Error saving payroll to Firebase:', error);
+                    throw error;
+                }
+            } else {
+                if (!payroll.id) {
+                    payroll.id = `pay_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+                }
+                
+                payrollData[payroll.id] = { ...payroll };
+                saveDataToStorage();
+                
+                console.log('✅ Payroll saved locally');
+            }
+        }
+
+        async function deleteEmployee(employeeId) {
+            if (window.firebase && window.firebase.isAvailable) {
+                try {
+                    await window.firebase.deleteDoc(window.firebase.doc(window.firebase.db, 'users', employeeId));
+                    console.log('✅ Employee deleted from Firebase');
+                } catch (error) {
+                    console.error('❌ Error deleting employee from Firebase:', error);
+                    throw error;
+                }
+            } else {
+                delete employeesData[employeeId];
+                saveDataToStorage();
+                
+                console.log('✅ Employee deleted locally');
+                
+                updateEmployeeSelect();
+                updateDashboardStats();
+                if (document.getElementById('employeeTableBody')) {
+                    loadEmployeeTable();
+                }
+            }
+        }
+
+        // Utility functions
+        function formatCurrency(amount) {
+            return new Intl.NumberFormat('id-ID', {
+                style: 'currency',
+                currency: 'IDR',
+                minimumFractionDigits: 0
+            }).format(amount);
+        }
+
+        function formatDate(date) {
+            return new Intl.DateTimeFormat('id-ID', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric'
+            }).format(date);
+        }
+
+        function formatTime(date) {
+            return new Intl.DateTimeFormat('id-ID', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            }).format(date);
+        }
+
+        function getCurrentMonth() {
+            const now = new Date();
+            return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        }
+
+        function getWorkingDays(employeeId) {
+            const currentMonth = getCurrentMonth();
+            let count = 0;
+            
+            Object.values(attendanceData).forEach(record => {
+                if (record.userId === employeeId && record.date.startsWith(currentMonth) && record.status === 'Hadir') {
+                    count++;
+                }
+            });
+            
+            return count;
+        }
+
+        function calculateSalary(employee) {
+            const workingDays = getWorkingDays(employee.id);
+            const grossSalary = employee.gajiPokok * workingDays;
+            const bpjs = grossSalary * 0.02; // 2% BPJS
+            const netSalary = grossSalary - bpjs - (employee.kasbon || 0) + (employee.bonus || 0);
+            
+            return {
+                workingDays,
+                grossSalary,
+                bpjs,
+                netSalary
+            };
+        }
+
+        // Time display
+        function updateCurrentTime() {
+            const now = new Date();
+            const timeElement = document.getElementById('currentTime');
+            const dateElement = document.getElementById('currentDate');
+            
+            if (timeElement) {
+                timeElement.textContent = formatDate(now) + ' - ' + formatTime(now);
+            }
+            
+            if (dateElement) {
+                dateElement.textContent = formatDate(now);
+            }
+        }
+
+        // Page navigation functions
+        function showLoginPage() {
+            document.getElementById('loginPage').classList.remove('hidden');
+            document.getElementById('employeePage').classList.add('hidden');
+            document.getElementById('adminDashboard').classList.add('hidden');
+        }
+
+        function showEmployeePage() {
+            document.getElementById('loginPage').classList.add('hidden');
+            document.getElementById('employeePage').classList.remove('hidden');
+            document.getElementById('adminDashboard').classList.add('hidden');
+            
+            if (!window.firebase || !window.firebase.isAvailable) {
+                loadDataFromStorage();
+            }
+            
+            setTimeout(() => {
+                updateEmployeeSelect();
+            }, 100);
+        }
+
+        function showAdminDashboard() {
+            document.getElementById('loginPage').classList.add('hidden');
+            document.getElementById('employeePage').classList.add('hidden');
+            document.getElementById('adminDashboard').classList.remove('hidden');
+            
+            if (!window.firebase || !window.firebase.isAvailable) {
+                loadDataFromStorage();
+            }
+            
+            loadDashboard();
+        }
+
+        // Login functionality
+        document.getElementById('loginForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const username = document.getElementById('username').value.trim();
+            const password = document.getElementById('password').value.trim();
+            
+            document.getElementById('loginError').classList.add('hidden');
+            document.getElementById('loginLoading').classList.remove('hidden');
+            
+            try {
+                // Check credentials first (works for both Firebase and demo mode)
+                if (username === 'admin' && password === 'admin1234') {
+                    document.getElementById('loginLoading').classList.add('hidden');
+                    
+                    if (window.firebase && window.firebase.isAvailable) {
+                        // Try Firebase Authentication if available
+                        try {
+                            const email = username + '@dwisukses.com';
+                            await window.firebase.signInWithEmailAndPassword(window.firebase.auth, email, password);
+                        } catch (firebaseError) {
+                            console.log('Firebase auth failed, proceeding with demo mode');
+                            // If Firebase fails, continue with demo mode
+                            setTimeout(() => {
+                                showAdminDashboard();
+                            }, 500);
+                        }
+                    } else {
+                        // Demo mode authentication
+                        setTimeout(() => {
+                            showAdminDashboard();
+                        }, 500);
+                    }
+                } else {
+                    throw new Error('Invalid credentials');
+                }
+            } catch (error) {
+                console.error('Login error:', error);
+                document.getElementById('loginError').classList.remove('hidden');
+                document.getElementById('loginLoading').classList.add('hidden');
+            }
+        });
+
+        // Employee attendance
+        function updateEmployeeSelect() {
+            const select = document.getElementById('employeeSelect');
+            const employeeCount = document.getElementById('employeeCount');
+            
+            if (!select) return;
+            
+            select.innerHTML = '<option value="">-- Pilih Karyawan --</option>';
+            
+            const employees = Object.values(employeesData).filter(emp => emp.role === 'pegawai');
+            
+            if (employeeCount) {
+                employeeCount.textContent = `${employees.length} karyawan tersedia`;
+                employeeCount.className = employees.length > 0 ? "text-xs text-green-600 font-medium" : "text-xs text-orange-600 font-medium";
+            }
+            
+            employees.forEach(employee => {
+                const option = document.createElement('option');
+                option.value = employee.id;
+                option.textContent = `${employee.name} - ${employee.jabatan}`;
+                select.appendChild(option);
+            });
+        }
+
+        // Check In functionality
+        document.getElementById('checkInBtn').addEventListener('click', async function() {
+            const employeeId = document.getElementById('employeeSelect').value;
+            if (!employeeId) {
+                showMessage('Pilih karyawan terlebih dahulu!', 'error');
+                return;
+            }
+            
+            const today = new Date().toISOString().split('T')[0];
+            
+            // Check if already checked in today
+            const existingRecord = Object.values(attendanceData).find(record => 
+                record.userId === employeeId && record.date === today
+            );
+            
+            if (existingRecord && existingRecord.checkIn) {
+                showMessage('Karyawan sudah check-in hari ini!', 'error');
+                return;
+            }
+            
+            try {
+                const employee = employeesData[employeeId];
+                const now = new Date();
+                
+                if (existingRecord) {
+                    // Update existing record with check-in time
+                    existingRecord.checkIn = formatTime(now);
+                    existingRecord.status = 'Hadir';
+                    
+                    if (window.firebase && window.firebase.isAvailable) {
+                        const docRef = window.firebase.doc(window.firebase.db, 'attendance', existingRecord.id);
+                        await window.firebase.updateDoc(docRef, existingRecord);
+                    } else {
+                        attendanceData[existingRecord.id] = existingRecord;
+                        saveDataToStorage();
+                        updateDashboardStats();
+                        updateActivityFeed();
+                    }
+                } else {
+                    // Create new attendance record
+                    const newRecord = {
+                        userId: employeeId,
+                        date: today,
+                        checkIn: formatTime(now),
+                        checkOut: null,
+                        status: 'Hadir'
+                    };
+                    
+                    await saveAttendance(newRecord);
+                }
+                
+                showMessage(`Check-in berhasil untuk ${employee.name}!`, 'success');
+                document.getElementById('employeeSelect').value = '';
+                
+            } catch (error) {
+                console.error('Check-in error:', error);
+                showMessage('Gagal menyimpan check-in. Coba lagi.', 'error');
+            }
+        });
+
+        // Check Out functionality
+        document.getElementById('checkOutBtn').addEventListener('click', async function() {
+            const employeeId = document.getElementById('employeeSelect').value;
+            if (!employeeId) {
+                showMessage('Pilih karyawan terlebih dahulu!', 'error');
+                return;
+            }
+            
+            const today = new Date().toISOString().split('T')[0];
+            
+            // Find today's attendance record
+            const existingRecord = Object.values(attendanceData).find(record => 
+                record.userId === employeeId && record.date === today
+            );
+            
+            if (!existingRecord || !existingRecord.checkIn) {
+                showMessage('Karyawan belum check-in hari ini!', 'error');
+                return;
+            }
+            
+            if (existingRecord.checkOut) {
+                showMessage('Karyawan sudah check-out hari ini!', 'error');
+                return;
+            }
+            
+            try {
+                const employee = employeesData[employeeId];
+                const now = new Date();
+                
+                existingRecord.checkOut = formatTime(now);
+                
+                if (window.firebase && window.firebase.isAvailable) {
+                    const docRef = window.firebase.doc(window.firebase.db, 'attendance', existingRecord.id);
+                    await window.firebase.updateDoc(docRef, existingRecord);
+                } else {
+                    attendanceData[existingRecord.id] = existingRecord;
+                    saveDataToStorage();
+                    updateDashboardStats();
+                    updateActivityFeed();
+                }
+                
+                showMessage(`Check-out berhasil untuk ${employee.name}!`, 'success');
+                document.getElementById('employeeSelect').value = '';
+                
+            } catch (error) {
+                console.error('Check-out error:', error);
+                showMessage('Gagal menyimpan check-out. Coba lagi.', 'error');
+            }
+        });
+
+        function showMessage(message, type) {
+            const successElement = document.getElementById('attendanceMessage');
+            const errorElement = document.getElementById('attendanceError');
+            
+            if (type === 'success') {
+                successElement.querySelector('span').textContent = message;
+                successElement.classList.remove('hidden');
+                errorElement.classList.add('hidden');
+            } else {
+                errorElement.querySelector('span').textContent = message;
+                errorElement.classList.remove('hidden');
+                successElement.classList.add('hidden');
+            }
+            
+            setTimeout(() => {
+                successElement.classList.add('hidden');
+                errorElement.classList.add('hidden');
+            }, 5000);
+        }
+
+        // Navigation
+        document.querySelectorAll('.nav-item').forEach(item => {
+            item.addEventListener('click', function(e) {
+                e.preventDefault();
+                const page = this.dataset.page;
+                showPage(page);
+                
+                // Update active nav item
+                document.querySelectorAll('.nav-item').forEach(nav => {
+                    nav.classList.remove('bg-gray-800', 'text-white');
+                    nav.classList.add('text-gray-300');
+                });
+                this.classList.add('bg-gray-800', 'text-white');
+                this.classList.remove('text-gray-300');
+            });
+        });
+
+        function showPage(page) {
+            // Hide all content
+            document.querySelectorAll('[id$="Content"]').forEach(content => {
+                content.classList.add('hidden');
+            });
+            
+            // Show selected content
+            document.getElementById(page + 'Content').classList.remove('hidden');
+            
+            // Update page title
+            const titles = {
+                dashboard: 'Dashboard',
+                absensi: 'Absensi',
+                gaji: 'Gaji',
+                laporan: 'Rekap Laporan',
+                setting: 'Setting'
+            };
+            document.getElementById('pageTitle').textContent = titles[page];
+            
+            // Load page specific data
+            switch(page) {
+                case 'dashboard':
+                    loadDashboard();
+                    break;
+                case 'absensi':
+                    loadAttendancePage();
+                    break;
+                case 'gaji':
+                    loadSalaryPage();
+                    break;
+                case 'laporan':
+                    loadReportPage();
+                    break;
+                case 'setting':
+                    loadSettingPage();
+                    break;
+            }
+        }
+
+        // Dashboard
+        function loadDashboard() {
+            updateDashboardStats();
+            loadAttendanceChart();
+            loadSalaryChart();
+        }
+
+        function updateDashboardStats() {
+            const employees = Object.values(employeesData).filter(emp => emp.role === 'pegawai');
+            const today = new Date().toISOString().split('T')[0];
+            
+            // Update stats
+            document.getElementById('totalEmployees').textContent = employees.length;
+            
+            const todayAttendance = Object.values(attendanceData).filter(record => 
+                record.date === today && record.status === 'Hadir'
+            );
+            document.getElementById('todayAttendance').textContent = todayAttendance.length;
+            document.getElementById('absentToday').textContent = employees.length - todayAttendance.length;
+            
+            // Calculate total salary
+            let totalSalary = 0;
+            employees.forEach(employee => {
+                const salary = calculateSalary(employee);
+                totalSalary += salary.netSalary;
+            });
+            document.getElementById('totalSalary').textContent = formatCurrency(totalSalary);
+        }
+
+        function updateActivityFeed() {
+            const feed = document.getElementById('activityFeed');
+            if (!feed) return;
+            
+            const recentAttendance = Object.values(attendanceData)
+                .sort((a, b) => new Date(b.date) - new Date(a.date))
+                .slice(0, 5);
+            
+            if (recentAttendance.length === 0) {
+                feed.innerHTML = `
+                    <div class="text-gray-500 text-center py-8">
+                        <i class="fas fa-clock text-3xl mb-2"></i>
+                        <div>Menunggu aktivitas absensi...</div>
+                    </div>
+                `;
+                return;
+            }
+            
+            feed.innerHTML = recentAttendance.map(record => {
+                const employee = employeesData[record.userId];
+                if (!employee) return '';
+                
+                return `
+                    <div class="flex items-center justify-between p-4 bg-gray-50 rounded-lg border-l-4 border-green-500">
+                        <div class="flex items-center">
+                            <div class="w-3 h-3 bg-green-500 rounded-full mr-3"></div>
+                            <div>
+                                <div class="font-semibold text-gray-800">${employee.name}</div>
+                                <div class="text-sm text-gray-600">${employee.jabatan}</div>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <div class="text-sm font-medium text-gray-800">
+                                ${record.checkIn ? 'In: ' + record.checkIn : ''}
+                                ${record.checkOut ? ' | Out: ' + record.checkOut : ''}
+                            </div>
+                            <div class="text-xs text-gray-500">${formatDate(new Date(record.date))}</div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function loadAttendanceChart() {
+            const ctx = document.getElementById('attendanceChart');
+            if (!ctx) return;
+            
+            // Clear existing chart
+            if (window.attendanceChartInstance) {
+                window.attendanceChartInstance.destroy();
+            }
+            
+            // Get last 7 days data
+            const last7Days = [];
+            const attendanceDataArray = [];
+            
+            for (let i = 6; i >= 0; i--) {
+                const date = new Date();
+                date.setDate(date.getDate() - i);
+                const dateStr = date.toISOString().split('T')[0];
+                last7Days.push(date.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric' }));
+                
+                const dayAttendance = Object.values(attendanceData).filter(record => 
+                    record.date === dateStr && record.status === 'Hadir'
+                );
+                attendanceDataArray.push(dayAttendance.length);
+            }
+            
+            window.attendanceChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: last7Days,
+                    datasets: [{
+                        label: 'Jumlah Hadir',
+                        data: attendanceDataArray,
+                        borderColor: 'rgb(59, 130, 246)',
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        tension: 0.4,
+                        fill: true,
+                        pointBackgroundColor: 'rgb(59, 130, 246)',
+                        pointBorderColor: '#fff',
+                        pointBorderWidth: 2,
+                        pointRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: {
+                                color: 'rgba(0, 0, 0, 0.1)'
+                            }
+                        },
+                        x: {
+                            grid: {
+                                color: 'rgba(0, 0, 0, 0.1)'
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: false
+                        }
+                    }
+                }
+            });
+        }
+
+        function loadSalaryChart() {
+            const ctx = document.getElementById('salaryChart');
+            if (!ctx) return;
+            
+            // Clear existing chart
+            if (window.salaryChartInstance) {
+                window.salaryChartInstance.destroy();
+            }
+            
+            const employees = Object.values(employeesData).filter(emp => emp.role === 'pegawai');
+            
+            // Group by position
+            const positionSalary = {};
+            employees.forEach(employee => {
+                const salary = calculateSalary(employee);
+                if (!positionSalary[employee.jabatan]) {
+                    positionSalary[employee.jabatan] = 0;
+                }
+                positionSalary[employee.jabatan] += salary.netSalary;
+            });
+            
+            const labels = Object.keys(positionSalary);
+            const data = Object.values(positionSalary);
+            
+            const colors = [
+                'rgba(59, 130, 246, 0.8)',
+                'rgba(16, 185, 129, 0.8)',
+                'rgba(245, 158, 11, 0.8)',
+                'rgba(239, 68, 68, 0.8)',
+                'rgba(139, 92, 246, 0.8)',
+                'rgba(236, 72, 153, 0.8)'
+            ];
+            
+            window.salaryChartInstance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: data,
+                        backgroundColor: colors.slice(0, labels.length),
+                        borderWidth: 2,
+                        borderColor: '#fff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                padding: 20,
+                                usePointStyle: true
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // Attendance page
+        function loadAttendancePage() {
+            const today = new Date().toISOString().split('T')[0];
+            document.getElementById('attendanceDate').value = today;
+            loadAttendanceTable();
+            
+            // Event listeners
+            document.getElementById('attendanceDate').addEventListener('change', loadAttendanceTable);
+            document.getElementById('searchEmployee').addEventListener('input', loadAttendanceTable);
+        }
+
+        function loadAttendanceTable() {
+            const selectedDate = document.getElementById('attendanceDate').value;
+            const searchTerm = document.getElementById('searchEmployee').value.toLowerCase();
+            const employees = Object.values(employeesData).filter(emp => emp.role === 'pegawai');
+            
+            const tbody = document.getElementById('attendanceTableBody');
+            tbody.innerHTML = '';
+            
+            // Filter attendance by date
+            const dayAttendance = Object.values(attendanceData).filter(record => record.date === selectedDate);
+            
+            // Show all employees for the selected date
+            employees.forEach(employee => {
+                if (searchTerm && !employee.name.toLowerCase().includes(searchTerm) && 
+                    !employee.jabatan.toLowerCase().includes(searchTerm)) {
+                    return;
+                }
+                
+                const attendanceRecord = dayAttendance.find(record => record.userId === employee.id);
+                
+                const row = document.createElement('tr');
+                row.className = 'hover:bg-gray-50';
+                row.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <div class="text-sm font-medium text-gray-900">${employee.name}</div>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <div class="text-sm text-gray-500">${employee.jabatan}</div>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <div class="text-sm text-gray-500">
+                            ${attendanceRecord && attendanceRecord.checkIn ? attendanceRecord.checkIn : '-'}
+                        </div>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <div class="text-sm text-gray-500">
+                            ${attendanceRecord && attendanceRecord.checkOut ? attendanceRecord.checkOut : '-'}
+                        </div>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <span class="px-3 py-1 inline-flex text-xs leading-5 font-semibold rounded-full ${
+                            attendanceRecord && attendanceRecord.status === 'Hadir' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                        }">
+                            ${attendanceRecord ? attendanceRecord.status : 'Tidak Hadir'}
+                        </span>
+                    </td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        // Salary page
+        function loadSalaryPage() {
+            const employees = Object.values(employeesData).filter(emp => emp.role === 'pegawai');
+            const tbody = document.getElementById('salaryTableBody');
+            if (!tbody) return;
+            
+            tbody.innerHTML = '';
+            
+            employees.forEach(employee => {
+                const salary = calculateSalary(employee);
+                
+                const row = document.createElement('tr');
+                row.className = 'hover:bg-gray-50';
+                row.innerHTML = `
+                    <td class="px-4 py-4 whitespace-nowrap">
+                        <div class="text-sm font-medium text-gray-900">${employee.name}</div>
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap">
+                        <div class="text-sm text-gray-500">${employee.jabatan}</div>
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap">
+                        <div class="text-sm text-gray-500">${formatCurrency(employee.gajiPokok)}</div>
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap">
+                        <div class="text-sm font-medium text-gray-900">${salary.workingDays}</div>
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap">
+                        <div class="text-sm font-medium text-gray-900">${formatCurrency(salary.grossSalary)}</div>
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap">
+                        <div class="text-sm text-red-600">-${formatCurrency(salary.bpjs)}</div>
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap">
+                        <div class="text-sm text-red-600">-${formatCurrency(employee.kasbon || 0)}</div>
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap">
+                        <div class="text-sm text-green-600">+${formatCurrency(employee.bonus || 0)}</div>
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap">
+                        <div class="text-sm font-bold text-blue-600">${formatCurrency(salary.netSalary)}</div>
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap">
+                        <button onclick="editSalary('${employee.id}')" class="text-blue-600 hover:text-blue-900 font-medium mr-2">
+                            <i class="fas fa-edit mr-1"></i>Edit
+                        </button>
+                        <button onclick="generateSlipGajiPDF('${employee.id}')" class="text-purple-600 hover:text-purple-900 font-medium">
+                            <i class="fas fa-file-pdf mr-1"></i>Slip
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        function editSalary(employeeId) {
+            const employee = employeesData[employeeId];
+            
+            document.getElementById('editEmployeeId').value = employee.id;
+            document.getElementById('editEmployeeName').value = employee.name;
+            document.getElementById('editKasbon').value = employee.kasbon || 0;
+            document.getElementById('editBonus').value = employee.bonus || 0;
+            
+            document.getElementById('salaryModal').classList.remove('hidden');
+            document.getElementById('salaryModal').classList.add('flex');
+        }
+
+        document.getElementById('salaryEditForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const employeeId = document.getElementById('editEmployeeId').value;
+            const kasbon = parseFloat(document.getElementById('editKasbon').value) || 0;
+            const bonus = parseFloat(document.getElementById('editBonus').value) || 0;
+            
+            try {
+                if (employeesData[employeeId]) {
+                    employeesData[employeeId].kasbon = kasbon;
+                    employeesData[employeeId].bonus = bonus;
+                    
+                    await saveEmployee(employeesData[employeeId]);
+                    
+                    // Close modal
+                    document.getElementById('salaryModal').classList.add('hidden');
+                    document.getElementById('salaryModal').classList.remove('flex');
+                    
+                    // Refresh displays
+                    loadSalaryPage();
+                    updateDashboardStats();
+                    
+                    alert('Data gaji berhasil diupdate!');
+                } else {
+                    throw new Error('Employee not found');
+                }
+            } catch (error) {
+                console.error('Error updating salary:', error);
+                alert('Gagal menyimpan perubahan. Coba lagi.');
+            }
+        });
+
+        document.getElementById('cancelEdit').addEventListener('click', function() {
+            document.getElementById('salaryModal').classList.add('hidden');
+            document.getElementById('salaryModal').classList.remove('flex');
+        });
+
+        // Generate Slip Gaji PDF
+        function generateSlipGajiPDF(employeeId) {
+            const employee = employeesData[employeeId];
+            const salary = calculateSalary(employee);
+            const currentMonth = getCurrentMonth();
+            
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            
+            // Header
+            doc.setFontSize(20);
+            doc.text('PT DWI SUKSES INDONESIA', 105, 20, { align: 'center' });
+            doc.setFontSize(16);
+            doc.text('SLIP GAJI KARYAWAN', 105, 30, { align: 'center' });
+            
+            // Employee Info
+            doc.setFontSize(12);
+            doc.text(`Nama: ${employee.name}`, 20, 50);
+            doc.text(`Jabatan: ${employee.jabatan}`, 20, 60);
+            doc.text(`Periode: ${currentMonth}`, 20, 70);
+            doc.text(`Tanggal Cetak: ${formatDate(new Date())}`, 20, 80);
+            
+            // Salary Details
+            doc.text('RINCIAN GAJI:', 20, 100);
+            doc.text(`Gaji Pokok per Hari: ${formatCurrency(employee.gajiPokok)}`, 20, 110);
+            doc.text(`Jumlah Hari Kerja: ${salary.workingDays} hari`, 20, 120);
+            doc.text(`Gaji Kotor: ${formatCurrency(salary.grossSalary)}`, 20, 130);
+            
+            doc.text('POTONGAN:', 20, 150);
+            doc.text(`BPJS (2%): ${formatCurrency(salary.bpjs)}`, 20, 160);
+            doc.text(`Kasbon: ${formatCurrency(employee.kasbon || 0)}`, 20, 170);
+            
+            doc.text('TAMBAHAN:', 20, 190);
+            doc.text(`Bonus: ${formatCurrency(employee.bonus || 0)}`, 20, 200);
+            
+            // Net Salary
+            doc.setFontSize(14);
+            doc.text(`GAJI BERSIH: ${formatCurrency(salary.netSalary)}`, 20, 220);
+            
+            // Footer
+            doc.setFontSize(10);
+            doc.text('Slip gaji ini dibuat secara otomatis oleh sistem', 105, 260, { align: 'center' });
+            
+            // Save PDF
+            doc.save(`Slip_Gaji_${employee.name}_${currentMonth}.pdf`);
+        }
+
+        // Report page
+        function loadReportPage() {
+            // Auto-generate reports logic would be implemented here
+        }
+
+        // Excel export functions
+        document.getElementById('exportAttendance').addEventListener('click', function() {
+            exportAttendanceToExcel();
+        });
+
+        document.getElementById('exportSalary').addEventListener('click', function() {
+            exportSalaryToExcel();
+        });
+
+        document.getElementById('generateSlipGaji').addEventListener('click', function() {
+            // Generate slip gaji for all employees
+            const employees = Object.values(employeesData).filter(emp => emp.role === 'pegawai');
+            employees.forEach(employee => {
+                generateSlipGajiPDF(employee.id);
+            });
+        });
+
+        function exportAttendanceToExcel() {
+            const attendance = Object.values(attendanceData);
+            const employees = employeesData;
+            
+            // Prepare data
+            const data = [];
+            data.push(['Nama', 'Jabatan', 'Tanggal', 'Check In', 'Check Out', 'Status']);
+            
+            attendance.forEach(record => {
+                const employee = employees[record.userId];
+                if (employee) {
+                    data.push([
+                        employee.name,
+                        employee.jabatan,
+                        record.date,
+                        record.checkIn || '-',
+                        record.checkOut || '-',
+                        record.status
+                    ]);
+                }
+            });
+            
+            // Create workbook
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.aoa_to_sheet(data);
+            
+            // Style the header
+            const range = XLSX.utils.decode_range(ws['!ref']);
+            for (let C = range.s.c; C <= range.e.c; ++C) {
+                const address = XLSX.utils.encode_cell({ r: 0, c: C });
+                if (!ws[address]) continue;
+                ws[address].s = {
+                    font: { bold: true },
+                    fill: { fgColor: { rgb: "EEEEEE" } }
+                };
+            }
+            
+            XLSX.utils.book_append_sheet(wb, ws, 'Absensi Harian');
+            
+            // Download
+            XLSX.writeFile(wb, `Absensi_Harian_${new Date().toISOString().split('T')[0]}.xlsx`);
+        }
+
+        function exportSalaryToExcel() {
+            const employees = Object.values(employeesData).filter(emp => emp.role === 'pegawai');
+            
+            // Prepare data
+            const data = [];
+            data.push(['Nama', 'Jabatan', 'Gaji Pokok/Hari', 'Hari Kerja', 'Gaji Kotor', 'BPJS (2%)', 'Kasbon', 'Bonus', 'Gaji Bersih']);
+            
+            employees.forEach(employee => {
+                const salary = calculateSalary(employee);
+                data.push([
+                    employee.name,
+                    employee.jabatan,
+                    employee.gajiPokok,
+                    salary.workingDays,
+                    salary.grossSalary,
+                    salary.bpjs,
+                    employee.kasbon || 0,
+                    employee.bonus || 0,
+                    salary.netSalary
+                ]);
+            });
+            
+            // Create workbook
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.aoa_to_sheet(data);
+            
+            // Style the header
+            const range = XLSX.utils.decode_range(ws['!ref']);
+            for (let C = range.s.c; C <= range.e.c; ++C) {
+                const address = XLSX.utils.encode_cell({ r: 0, c: C });
+                if (!ws[address]) continue;
+                ws[address].s = {
+                    font: { bold: true },
+                    fill: { fgColor: { rgb: "EEEEEE" } }
+                };
+            }
+            
+            XLSX.utils.book_append_sheet(wb, ws, 'Rekap Gaji Bulanan');
+            
+            // Download
+            XLSX.writeFile(wb, `Rekap_Gaji_${getCurrentMonth()}.xlsx`);
+        }
+
+        // Setting page
+        function loadSettingPage() {
+            loadEmployeeTable();
+        }
+
+        function loadEmployeeTable() {
+            const employees = Object.values(employeesData);
+            const tbody = document.getElementById('employeeTableBody');
+            if (!tbody) return;
+            
+            tbody.innerHTML = '';
+            
+            if (employees.length === 0) {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td colspan="4" class="px-4 py-8 text-center text-gray-500">
+                        <div class="flex flex-col items-center">
+                            <i class="fas fa-users text-4xl mb-3 text-gray-300"></i>
+                            <div class="text-lg font-medium mb-2">Belum ada karyawan</div>
+                            <div class="text-sm">Gunakan form di sebelah kiri untuk menambah karyawan</div>
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(row);
+                return;
+            }
+            
+            employees.forEach(employee => {
+                const row = document.createElement('tr');
+                row.className = 'hover:bg-gray-50';
+                row.innerHTML = `
+                    <td class="px-4 py-4 whitespace-nowrap">
+                        <div class="text-sm font-medium text-gray-900">${employee.name}</div>
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap">
+                        <div class="text-sm text-gray-500">${employee.jabatan}</div>
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap">
+                        <div class="text-sm text-gray-500">${formatCurrency(employee.gajiPokok)}</div>
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap text-sm font-medium">
+                        <button onclick="editEmployee('${employee.id}')" class="text-blue-600 hover:text-blue-900 mr-4">
+                            <i class="fas fa-edit mr-1"></i>Edit
+                        </button>
+                        <button onclick="deleteEmployeeConfirm('${employee.id}')" class="text-red-600 hover:text-red-900">
+                            <i class="fas fa-trash mr-1"></i>Hapus
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        document.getElementById('employeeForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const id = document.getElementById('employeeId').value;
+            const name = document.getElementById('employeeName').value.trim();
+            const role = 'pegawai'; // Default role untuk semua karyawan
+            const jabatan = document.getElementById('employeePosition').value.trim();
+            const gajiPokok = parseFloat(document.getElementById('employeeSalary').value);
+            const kasbon = parseFloat(document.getElementById('employeeKasbon').value) || 0;
+            const bonus = parseFloat(document.getElementById('employeeBonus').value) || 0;
+            
+            // Validation
+            if (!name || !jabatan || !gajiPokok || gajiPokok <= 0) {
+                alert('Mohon lengkapi semua field dengan benar!');
+                return;
+            }
+            
+            try {
+                const employee = {
+                    name,
+                    role,
+                    jabatan,
+                    gajiPokok,
+                    kasbon,
+                    bonus
+                };
+                
+                // If editing existing employee
+                if (id) {
+                    employee.id = id;
+                }
+                
+                await saveEmployee(employee);
+                
+                // Show success message
+                const successMsg = id ? 'Karyawan berhasil diupdate!' : 'Karyawan berhasil ditambahkan!';
+                
+                // Create temporary success notification
+                const notification = document.createElement('div');
+                notification.className = 'fixed top-4 right-4 bg-green-500 text-white px-6 py-3 rounded-lg shadow-lg z-50 flex items-center animate-pulse';
+                notification.innerHTML = `
+                    <i class="fas fa-check-circle mr-2"></i>
+                    ${successMsg}
+                `;
+                document.body.appendChild(notification);
+                
+                // Remove notification after 3 seconds
+                setTimeout(() => {
+                    notification.remove();
+                }, 3000);
+                
+                // Always reset form after successful save (both add and edit)
+                clearEmployeeForm();
+                
+                // Refresh data immediately
+                if (!window.firebase || !window.firebase.isAvailable) {
+                    loadEmployeeTable();
+                    updateEmployeeSelect();
+                    updateDashboardStats();
+                }
+                
+                // Focus on name field for quick next entry
+                setTimeout(() => {
+                    document.getElementById('employeeName').focus();
+                }, 100);
+                
+            } catch (error) {
+                console.error('Error saving employee:', error);
+                alert('Gagal menyimpan karyawan. Coba lagi.');
+            }
+        });
+
+        // Clear employee form function
+        function clearEmployeeForm() {
+            document.getElementById('employeeForm').reset();
+            document.getElementById('employeeId').value = '';
+            
+            // Reset to default values
+            document.getElementById('employeeKasbon').value = '0';
+            document.getElementById('employeeBonus').value = '0';
+            
+            // Update button text back to "Simpan"
+            const submitBtn = document.querySelector('#employeeForm button[type="submit"]');
+            submitBtn.innerHTML = '<i class="fas fa-save mr-2"></i>Simpan ke Firebase';
+        }
+
+        function editEmployee(id) {
+            const employee = employeesData[id];
+            
+            if (employee) {
+                document.getElementById('employeeId').value = employee.id;
+                document.getElementById('employeeName').value = employee.name;
+                document.getElementById('employeePosition').value = employee.jabatan;
+                document.getElementById('employeeSalary').value = employee.gajiPokok;
+                document.getElementById('employeeKasbon').value = employee.kasbon || 0;
+                document.getElementById('employeeBonus').value = employee.bonus || 0;
+                
+                // Update button text to indicate editing
+                const submitBtn = document.querySelector('#employeeForm button[type="submit"]');
+                submitBtn.innerHTML = '<i class="fas fa-edit mr-2"></i>Update Karyawan';
+                
+                // Scroll to form and focus on name field
+                document.getElementById('employeeName').focus();
+            }
+        }
+
+        async function deleteEmployeeConfirm(id) {
+            const employee = employeesData[id];
+            if (employee && confirm(`Apakah Anda yakin ingin menghapus karyawan "${employee.name}"?`)) {
+                try {
+                    await deleteEmployee(id);
+                    
+                    // Refresh all related UI components
+                    if (document.getElementById('employeeTableBody')) {
+                        loadEmployeeTable();
+                    }
+                    updateEmployeeSelect();
+                    updateDashboardStats();
+                    
+                    alert('Karyawan berhasil dihapus!');
+                } catch (error) {
+                    console.error('Error deleting employee:', error);
+                    alert('Gagal menghapus karyawan. Coba lagi.');
+                }
+            }
+        }
+
+        // Sidebar toggle
+        document.getElementById('sidebarToggle').addEventListener('click', function() {
+            const sidebar = document.getElementById('sidebar');
+            sidebar.classList.toggle('-translate-x-full');
+        });
+
+        // Logout
+        document.getElementById('logoutBtn').addEventListener('click', async function() {
+            if (confirm('Apakah Anda yakin ingin logout?')) {
+                try {
+                    if (window.firebase && window.firebase.isAvailable && currentUser) {
+                        await window.firebase.signOut(window.firebase.auth);
+                    } else {
+                        showEmployeePage();
+                    }
+                } catch (error) {
+                    console.error('Logout error:', error);
+                }
+            }
+        });
+
+        // Switch to employee page
+        document.getElementById('toAdminBtn').addEventListener('click', function() {
+            showLoginPage();
+        });
+
+        // Switch to employee page from login
+        document.getElementById('toEmployeeBtn').addEventListener('click', function() {
+            showEmployeePage();
+        });
+
+        // Initialize application
+        document.addEventListener('DOMContentLoaded', function() {
+            // Update time every second
+            updateCurrentTime();
+            setInterval(updateCurrentTime, 1000);
+            
+            // Initialize local data immediately for demo mode
+            initializeLocalData();
+            loadDataFromStorage();
+            
+            console.log('🚀 Application initialized');
+        });
+
+        // Auto-generate reports (demo implementation)
+        function scheduleAutoReports() {
+            // Daily report at 18:00
+            setInterval(() => {
+                const now = new Date();
+                if (now.getHours() === 18 && now.getMinutes() === 0) {
+                    console.log('📊 Generating daily report...');
+                    exportAttendanceToExcel();
+                }
+            }, 60000); // Check every minute
+            
+            // Weekly report on Sunday at 20:00
+            setInterval(() => {
+                const now = new Date();
+                if (now.getDay() === 0 && now.getHours() === 20 && now.getMinutes() === 0) {
+                    console.log('📊 Generating weekly report...');
+                    exportAttendanceToExcel();
+                }
+            }, 60000);
+            
+            // Monthly report on 1st day at 00:00
+            setInterval(() => {
+                const now = new Date();
+                if (now.getDate() === 1 && now.getHours() === 0 && now.getMinutes() === 0) {
+                    console.log('📊 Generating monthly report...');
+                    exportSalaryToExcel();
+                }
+            }, 60000);
+        }
+
+        // Start auto-report scheduling
+        scheduleAutoReports();
+    </script>
+<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9781c77202f35fcc',t:'MTc1NjY5ODM3MS4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
